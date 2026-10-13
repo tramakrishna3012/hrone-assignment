@@ -1,0 +1,18 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.kilocode/
+.qodo/
+
+# Kit and local prep files (do not commit to submission repo)
+AGENTS.md
+PROBLEM_STATEMENT.docx
+DATA_MODEL.md
+openapi.yaml
+PROMPTS.md
+LIVE_CHANGES_PREP.md
+INTERVIEW_PREP.md
+interview_dashboard.html
+sample_data/
+sample_seed.py
