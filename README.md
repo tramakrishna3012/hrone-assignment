@@ -2,6 +2,12 @@
 
 FastAPI + MongoDB 7.0 production backend implementing employee attendance tracking, manual regularization with an append-only audit trail, and analytics pipelines.
 
+[![CI](https://github.com/tramakrishna3012/hrone-assignment/actions/workflows/ci.yml/badge.svg)](https://github.com/tramakrishna3012/hrone-assignment/actions/workflows/ci.yml)
+
+**In two lines:** a stateless FastAPI service validates requests at the edge with Pydantic and applies pure, unit-tested business rules (IST shift dates, grace period, overtime, half-day); MongoDB enforces uniqueness with compound indexes and computes all analytics in aggregation pipelines (`$densify`, `$setWindowFields`).
+
+**Try it:** `docker compose up --build`, then open http://localhost:8000/docs for the interactive Swagger UI.
+
 ## Requirements
 - Python 3.11+
 - MongoDB 6.0+ (Tested against MongoDB 7.0)
@@ -23,10 +29,25 @@ docker run -d -p 27017:27017 --name hrone-mongo mongo:7
 uvicorn app.main:app --port 8000 --reload
 ```
 
+Or run the API and MongoDB together: `docker compose up --build`.
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q                                   # in-memory mongomock, no services needed
+MONGO_TEST_URI=mongodb://localhost:27017 pytest -q   # also runs the aggregation-pipeline tests
+```
+
+CI runs the full suite against a MongoDB 7 service container on every push.
+
 ## Configuration
 Configuration is injected via environment variables with safe local defaults:
 - `MONGO_URI`: MongoDB connection string (default: `mongodb://localhost:27017`)
 - `MONGO_DB`: Target database name (default: `attendance_db`)
+- `API_KEY`: when set, `POST`/`PATCH` and `/admin/*` endpoints require the header `X-API-Key: <value>`; reads stay public. Leave unset for local development.
+
+See `.env.example`. Dependencies are pinned in `requirements.txt` (compiled from `requirements.in` with `uv pip compile`).
 
 ## Architecture & Implementation Highlights
 - **Single File Core (`app/main.py`)**: All application code, Pydantic edge validators, pure helper functions, database indexes, and API routes reside in `app/main.py`.
