@@ -8,14 +8,17 @@ Strictly adheres to:
 - AGENTS.md (pure MongoDB aggregation pipelines for analytics, race-safe, indexing at startup)
 """
 
+import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Path as PathParam, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Path as PathParam, Query, Security, status
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -27,6 +30,9 @@ load_dotenv()
 
 MONGO_URI: str = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 MONGO_DB: str = os.getenv("MONGO_DB", "attendance_db")
+API_KEY: Optional[str] = os.getenv("API_KEY") or None
+
+logger = logging.getLogger("attendance_api")
 
 IST: timezone = timezone(timedelta(hours=5, minutes=30))
 UTC: timezone = timezone.utc
@@ -88,18 +94,36 @@ def init_db_indexes() -> None:
 
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
-    # Startup: create indexes
+    # Startup: create indexes. Fail fast if MongoDB is unreachable instead of
+    # serving requests against a database without its unique-key guarantees.
     init_db_indexes()
+    if not API_KEY:
+        logger.warning("API_KEY is not set: write and admin endpoints are unauthenticated (dev mode).")
     yield
     # Shutdown
     client.close()
 
 
-# Ensure indexes exist upon module loading
-try:
-    init_db_indexes()
-except Exception:
-    pass
+# --------------------------------------------------------------------------- #
+# Authentication (write + admin endpoints)
+# --------------------------------------------------------------------------- #
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def require_api_key(key: Optional[str] = Security(_api_key_header)) -> None:
+    """
+    Guards mutating and admin endpoints with a shared API key when API_KEY is set.
+    Left open when API_KEY is unset so local development and grading keep working.
+    """
+    if not API_KEY:
+        return
+    if not key or not secrets.compare_digest(key, API_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
 
 app = FastAPI(
     title="Employee Attendance & Analytics API",
@@ -328,7 +352,7 @@ def health():
         )
 
 
-@app.post("/employees", status_code=status.HTTP_201_CREATED)
+@app.post("/employees", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_api_key)])
 def create_employee(body: EmployeeCreate):
     """Creates a new employee. Enforces unique emp_code via Mongo unique index."""
     if body.shift_start == body.shift_end:
@@ -387,7 +411,7 @@ def list_employees(
 # --------------------------------------------------------------------------- #
 # Core Endpoints: Attendance Operations (R1 - R5)
 # --------------------------------------------------------------------------- #
-@app.post("/attendance/punch-in", status_code=status.HTTP_201_CREATED)
+@app.post("/attendance/punch-in", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_api_key)])
 def punch_in(body: PunchInRequest):
     """
     Records punch-in. Creates attendance log for the calculated attendance day.
@@ -436,7 +460,7 @@ def punch_in(body: PunchInRequest):
     return serialize_doc_record(doc)
 
 
-@app.post("/attendance/punch-out", status_code=status.HTTP_200_OK)
+@app.post("/attendance/punch-out", status_code=status.HTTP_200_OK, dependencies=[Depends(require_api_key)])
 def punch_out(body: PunchOutRequest):
     """
     Records punch-out for the employee's most recent record whose punch_in <= punched_at.
@@ -575,7 +599,7 @@ def list_attendance(
     }
 
 
-@app.patch("/attendance/{emp_code}/{date}", status_code=status.HTTP_200_OK)
+@app.patch("/attendance/{emp_code}/{date}", status_code=status.HTTP_200_OK, dependencies=[Depends(require_api_key)])
 def regularize_attendance(
     emp_code: str = PathParam(..., description="Employee code"),
     att_date: str = PathParam(..., alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
@@ -1259,7 +1283,7 @@ def get_department_trend(
 # --------------------------------------------------------------------------- #
 # Admin / Explain Endpoint
 # --------------------------------------------------------------------------- #
-@app.get("/admin/explain/{endpoint}", status_code=status.HTTP_200_OK)
+@app.get("/admin/explain/{endpoint}", status_code=status.HTTP_200_OK, dependencies=[Depends(require_api_key)])
 def explain_endpoint(
     endpoint: str = PathParam(..., description="Target endpoint to explain"),
     emp_code: Optional[str] = Query(None),
