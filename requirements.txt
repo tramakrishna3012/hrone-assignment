@@ -17,7 +17,7 @@ dnspython==2.9.2
     #   pymongo
 email-validator==2.4.0
     # via -r requirements.in
-fastapi==0.165.0
+fastapi==0.166.0
     # via -r requirements.in
 h11==0.16.0
     # via uvicorn
@@ -35,7 +35,7 @@ pydantic==2.14.4
     #   fastapi
 pydantic-core==2.50.5
     # via pydantic
-pymongo==4.20.2
+pymongo[srv]==4.20.2
     # via -r requirements.in
 python-dotenv==1.2.4
     # via
@@ -47,20 +47,18 @@ starlette==1.10.0
     # via fastapi
 typing-extensions==4.16.0
     # via
-    #   anyio
     #   fastapi
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
-uvicorn==0.55.0
+uvicorn[standard]==0.56.0
     # via -r requirements.in
-uvloop==0.23.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
+uvloop==0.23.0
     # via uvicorn
 watchfiles==1.3.0
     # via uvicorn
